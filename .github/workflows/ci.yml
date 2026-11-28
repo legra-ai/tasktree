@@ -20,6 +20,7 @@ jobs:
     uses: legra-ai/github-actions/.github/workflows/cargo-maintenance.yml@e810aeb5bb44fcc25473901a4797035876eb2b66
     with:
       breaking-change-bump: minor
+      release-bump: patch
       crate-name: tasktree
       kind: library
     secrets: inherit

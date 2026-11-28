@@ -83,6 +83,10 @@ impl fmt::Display for BudgetResource {
 pub enum OriginatingCause {
     /// The caller cancelled the work explicitly.
     CallerCancelled,
+    /// The caller walked away without cancelling: it stopped consuming
+    /// the work's output for a whole progress window while the producer
+    /// waited on it.
+    CallerGhosted,
     /// The owning session closed, taking its trees with it.
     SessionClosed,
     /// A wall-clock deadline was reached.
@@ -114,8 +118,9 @@ pub enum OriginatingCause {
 
 impl OriginatingCause {
     /// Every originating cause, for exhaustive tests.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::CallerCancelled,
+        Self::CallerGhosted,
         Self::SessionClosed,
         Self::Deadline {
             imposed_by: DeadlineAuthority::Caller,
@@ -146,8 +151,8 @@ impl OriginatingCause {
     /// Hard limits — a deadline, an exhausted budget, an executor
     /// failure, a lost host — end in `Failed`: the work did not
     /// complete and nothing chose to stop it. An explicit stop, a
-    /// closed session, a stalled watchdog, a lost node, or a host
-    /// withdrawing the task's resource end in `Cancelled`.
+    /// caller that walked away, a closed session, a stalled watchdog, a lost
+    /// node, or a host withdrawing the task's resource end in `Cancelled`.
     #[must_use]
     pub const fn terminal_status(self) -> TaskStatus {
         match self {
@@ -156,6 +161,7 @@ impl OriginatingCause {
             | Self::ExecutorFailed { .. }
             | Self::HostRestarted => TaskStatus::Failed,
             Self::CallerCancelled
+            | Self::CallerGhosted
             | Self::SessionClosed
             | Self::ProgressStalled
             | Self::NodeLost
@@ -170,9 +176,10 @@ impl OriginatingCause {
     #[must_use]
     pub const fn fault_side(self) -> FaultSide {
         match self {
-            Self::CallerCancelled | Self::SessionClosed | Self::BudgetExhausted { .. } => {
-                FaultSide::Caller
-            }
+            Self::CallerCancelled
+            | Self::CallerGhosted
+            | Self::SessionClosed
+            | Self::BudgetExhausted { .. } => FaultSide::Caller,
             Self::Deadline { imposed_by } => match imposed_by {
                 DeadlineAuthority::Caller => FaultSide::Caller,
                 DeadlineAuthority::Provider => FaultSide::Provider,
@@ -189,6 +196,7 @@ impl OriginatingCause {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::CallerCancelled => "caller_cancelled",
+            Self::CallerGhosted => "caller_ghosted",
             Self::SessionClosed => "session_closed",
             Self::Deadline { .. } => "deadline",
             Self::BudgetExhausted { .. } => "budget_exhausted",
