@@ -22,6 +22,11 @@ fn every_originating_cause_binds_one_terminal_status_and_one_fault_side() {
             FaultSide::Caller,
         ),
         (
+            OriginatingCause::CallerGhosted,
+            TaskStatus::Cancelled,
+            FaultSide::Caller,
+        ),
+        (
             OriginatingCause::SessionClosed,
             TaskStatus::Cancelled,
             FaultSide::Caller,
@@ -212,7 +217,7 @@ fn cause_labels_are_distinct_and_stable() {
     let mut labels: Vec<&str> = OriginatingCause::ALL.iter().map(|c| c.as_str()).collect();
     labels.sort_unstable();
     labels.dedup();
-    assert_eq!(labels.len(), 9, "one label per cause kind");
+    assert_eq!(labels.len(), 10, "one label per cause kind");
     assert_eq!(FaultSide::Caller.as_str(), "caller");
     assert_eq!(FaultSide::Provider.as_str(), "provider");
 }
@@ -228,5 +233,20 @@ fn causes_display_their_label_and_cascade() {
     assert_eq!(
         OriginatingCause::CallerCancelled.cascaded().to_string(),
         "cascaded from caller_cancelled"
+    );
+}
+
+#[test]
+fn a_caller_that_stopped_reading_ghosted_its_task() {
+    let ghosted = OriginatingCause::CallerGhosted.direct();
+    assert_eq!(ghosted.to_string(), "caller_ghosted");
+    assert_eq!(
+        serde_json::to_string(&OriginatingCause::CallerGhosted).unwrap(),
+        r#"{"cause":"caller_ghosted"}"#
+    );
+    assert_ne!(
+        OriginatingCause::CallerGhosted,
+        OriginatingCause::CallerCancelled,
+        "an explicit cancellation and a reader that walked away stay distinct",
     );
 }
