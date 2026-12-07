@@ -93,6 +93,11 @@ fn every_originating_cause_binds_one_terminal_status_and_one_fault_side() {
             TaskStatus::Failed,
             FaultSide::Provider,
         ),
+        (
+            OriginatingCause::Superseded,
+            TaskStatus::Cancelled,
+            FaultSide::Caller,
+        ),
     ];
     assert_eq!(expected.len(), OriginatingCause::ALL.len());
     for (cause, status, fault) in expected {
@@ -217,7 +222,7 @@ fn cause_labels_are_distinct_and_stable() {
     let mut labels: Vec<&str> = OriginatingCause::ALL.iter().map(|c| c.as_str()).collect();
     labels.sort_unstable();
     labels.dedup();
-    assert_eq!(labels.len(), 10, "one label per cause kind");
+    assert_eq!(labels.len(), 11, "one label per cause kind");
     assert_eq!(FaultSide::Caller.as_str(), "caller");
     assert_eq!(FaultSide::Provider.as_str(), "provider");
 }
@@ -248,5 +253,25 @@ fn a_caller_that_stopped_reading_ghosted_its_task() {
         OriginatingCause::CallerGhosted,
         OriginatingCause::CallerCancelled,
         "an explicit cancellation and a reader that walked away stay distinct",
+    );
+}
+
+#[test]
+fn a_superseded_attempt_is_cancelled_not_failed() {
+    let superseded = OriginatingCause::Superseded.direct();
+    assert_eq!(superseded.terminal_status(), TaskStatus::Cancelled);
+    assert_eq!(superseded.to_string(), "superseded");
+    assert_eq!(
+        serde_json::to_string(&OriginatingCause::Superseded).unwrap(),
+        r#"{"cause":"superseded"}"#
+    );
+    assert!(
+        TaskTransition::try_new(TaskStatus::Running, TaskStatus::Cancelled, Some(superseded))
+            .is_ok(),
+        "a superseded attempt settles as cancelled"
+    );
+    assert!(
+        TaskTransition::try_new(TaskStatus::Running, TaskStatus::Failed, Some(superseded)).is_err(),
+        "a superseded attempt never ends as a failure"
     );
 }
