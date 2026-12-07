@@ -114,11 +114,17 @@ pub enum OriginatingCause {
     HostEvicted,
     /// The host restarted before the task completed.
     HostRestarted,
+    /// Another attempt of the same work replaced this one: its result
+    /// would have published over a position another writer had already
+    /// moved, so it was withdrawn and the work continues in a fresh
+    /// attempt. A superseded attempt is completed coordination, not a
+    /// failure, and never fails its parent.
+    Superseded,
 }
 
 impl OriginatingCause {
     /// Every originating cause, for exhaustive tests.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::CallerCancelled,
         Self::CallerGhosted,
         Self::SessionClosed,
@@ -144,6 +150,7 @@ impl OriginatingCause {
         Self::NodeLost,
         Self::HostEvicted,
         Self::HostRestarted,
+        Self::Superseded,
     ];
 
     /// The terminal status this cause ends the task in.
@@ -152,7 +159,8 @@ impl OriginatingCause {
     /// failure, a lost host — end in `Failed`: the work did not
     /// complete and nothing chose to stop it. An explicit stop, a
     /// caller that walked away, a closed session, a stalled watchdog, a lost
-    /// node, or a host withdrawing the task's resource end in `Cancelled`.
+    /// node, a host withdrawing the task's resource, or an attempt another
+    /// attempt superseded end in `Cancelled`.
     #[must_use]
     pub const fn terminal_status(self) -> TaskStatus {
         match self {
@@ -165,7 +173,8 @@ impl OriginatingCause {
             | Self::SessionClosed
             | Self::ProgressStalled
             | Self::NodeLost
-            | Self::HostEvicted => TaskStatus::Cancelled,
+            | Self::HostEvicted
+            | Self::Superseded => TaskStatus::Cancelled,
         }
     }
 
@@ -173,13 +182,16 @@ impl OriginatingCause {
     ///
     /// A caller pays for what it asked for and then stopped, capped, or
     /// mis-specified; a provider answers for what it failed to deliver.
+    /// A superseded attempt is ordinary work of the caller's operation,
+    /// which continues in its next attempt.
     #[must_use]
     pub const fn fault_side(self) -> FaultSide {
         match self {
             Self::CallerCancelled
             | Self::CallerGhosted
             | Self::SessionClosed
-            | Self::BudgetExhausted { .. } => FaultSide::Caller,
+            | Self::BudgetExhausted { .. }
+            | Self::Superseded => FaultSide::Caller,
             Self::Deadline { imposed_by } => match imposed_by {
                 DeadlineAuthority::Caller => FaultSide::Caller,
                 DeadlineAuthority::Provider => FaultSide::Provider,
@@ -205,6 +217,7 @@ impl OriginatingCause {
             Self::NodeLost => "node_lost",
             Self::HostEvicted => "host_evicted",
             Self::HostRestarted => "host_restarted",
+            Self::Superseded => "superseded",
         }
     }
 
