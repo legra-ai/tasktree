@@ -120,11 +120,19 @@ pub enum OriginatingCause {
     /// attempt. A superseded attempt is completed coordination, not a
     /// failure, and never fails its parent.
     Superseded,
+    /// The task fell silent and could not be stopped, so it was declared
+    /// lost: nobody reported how its work ended. The work may or may not
+    /// have taken effect. This differs from [`Self::ExecutorFailed`],
+    /// where the executor did report a failure, and from
+    /// [`Self::ProgressStalled`], where the stop concluded. A parent that
+    /// needed the outcome of a lost child records this as its own direct
+    /// cause.
+    OutcomeUnverified,
 }
 
 impl OriginatingCause {
     /// Every originating cause, for exhaustive tests.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::CallerCancelled,
         Self::CallerGhosted,
         Self::SessionClosed,
@@ -151,13 +159,16 @@ impl OriginatingCause {
         Self::HostEvicted,
         Self::HostRestarted,
         Self::Superseded,
+        Self::OutcomeUnverified,
     ];
 
     /// The terminal status this cause ends the task in.
     ///
     /// Hard limits — a deadline, an exhausted budget, an executor
     /// failure, a lost host — end in `Failed`: the work did not
-    /// complete and nothing chose to stop it. An explicit stop, a
+    /// complete and nothing chose to stop it. So does an unverified
+    /// outcome: no stop of that work concluded, so it cannot be recorded
+    /// as `Cancelled`. An explicit stop, a
     /// caller that walked away, a closed session, a stalled watchdog, a lost
     /// node, a host withdrawing the task's resource, or an attempt another
     /// attempt superseded end in `Cancelled`.
@@ -167,7 +178,8 @@ impl OriginatingCause {
             Self::Deadline { .. }
             | Self::BudgetExhausted { .. }
             | Self::ExecutorFailed { .. }
-            | Self::HostRestarted => TaskStatus::Failed,
+            | Self::HostRestarted
+            | Self::OutcomeUnverified => TaskStatus::Failed,
             Self::CallerCancelled
             | Self::CallerGhosted
             | Self::SessionClosed
@@ -197,9 +209,11 @@ impl OriginatingCause {
                 DeadlineAuthority::Provider => FaultSide::Provider,
             },
             Self::ExecutorFailed { fault } => fault,
-            Self::ProgressStalled | Self::NodeLost | Self::HostEvicted | Self::HostRestarted => {
-                FaultSide::Provider
-            }
+            Self::ProgressStalled
+            | Self::NodeLost
+            | Self::HostEvicted
+            | Self::HostRestarted
+            | Self::OutcomeUnverified => FaultSide::Provider,
         }
     }
 
@@ -218,6 +232,7 @@ impl OriginatingCause {
             Self::HostEvicted => "host_evicted",
             Self::HostRestarted => "host_restarted",
             Self::Superseded => "superseded",
+            Self::OutcomeUnverified => "outcome_unverified",
         }
     }
 

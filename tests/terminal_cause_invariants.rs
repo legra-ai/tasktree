@@ -98,6 +98,11 @@ fn every_originating_cause_binds_one_terminal_status_and_one_fault_side() {
             TaskStatus::Cancelled,
             FaultSide::Caller,
         ),
+        (
+            OriginatingCause::OutcomeUnverified,
+            TaskStatus::Failed,
+            FaultSide::Provider,
+        ),
     ];
     assert_eq!(expected.len(), OriginatingCause::ALL.len());
     for (cause, status, fault) in expected {
@@ -222,7 +227,7 @@ fn cause_labels_are_distinct_and_stable() {
     let mut labels: Vec<&str> = OriginatingCause::ALL.iter().map(|c| c.as_str()).collect();
     labels.sort_unstable();
     labels.dedup();
-    assert_eq!(labels.len(), 11, "one label per cause kind");
+    assert_eq!(labels.len(), 12, "one label per cause kind");
     assert_eq!(FaultSide::Caller.as_str(), "caller");
     assert_eq!(FaultSide::Provider.as_str(), "provider");
 }
@@ -273,5 +278,41 @@ fn a_superseded_attempt_is_cancelled_not_failed() {
     assert!(
         TaskTransition::try_new(TaskStatus::Running, TaskStatus::Failed, Some(superseded)).is_err(),
         "a superseded attempt never ends as a failure"
+    );
+}
+
+#[test]
+fn a_task_that_cannot_be_stopped_ends_unverified_from_every_live_status() {
+    let lost = OriginatingCause::OutcomeUnverified.direct();
+    for live in [
+        TaskStatus::Admitted,
+        TaskStatus::Queued,
+        TaskStatus::Running,
+        TaskStatus::Sealing,
+    ] {
+        let ended = TaskTransition::try_new(live, TaskStatus::Failed, Some(lost))
+            .expect("a live task can be declared lost");
+        assert_eq!(ended.cause(), Some(lost), "{live:?}");
+    }
+    // A stop that never concluded must not be recorded as one that did.
+    assert!(
+        TaskTransition::try_new(TaskStatus::Running, TaskStatus::Cancelled, Some(lost)).is_err()
+    );
+}
+
+#[test]
+fn an_unverified_outcome_is_distinct_on_the_wire_from_a_reported_failure() {
+    let lost = OriginatingCause::OutcomeUnverified;
+    let encoded = serde_json::to_string(&lost).expect("encode the cause");
+    assert_eq!(encoded, r#"{"cause":"outcome_unverified"}"#);
+    assert_eq!(
+        serde_json::from_str::<OriginatingCause>(&encoded).expect("decode the cause"),
+        lost
+    );
+    assert_ne!(
+        lost,
+        OriginatingCause::ExecutorFailed {
+            fault: FaultSide::Provider,
+        }
     );
 }
