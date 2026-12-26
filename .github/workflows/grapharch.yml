@@ -1,4 +1,4 @@
-name: Repository documentation
+name: GraphArch
 
 on:
   schedule:
